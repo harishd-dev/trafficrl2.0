@@ -1,434 +1,611 @@
-# 🚦 Traffic Light Optimizer — Baseline · Q-Learning · DQN
 
-A real-time dashboard that runs **three simultaneous traffic-intersection
-simulations** and lets you watch a Deep Q-Network beat a hand-tuned rule
-system — live, in the browser.
+# 🚦 Traffic Light Optimizer | AI-Powered Adaptive Traffic Control
 
-```
-backend/   → FastAPI + Q-Learning + DQN via ONNX Runtime  (deploy → Koyeb)
-frontend/  → React + Vite + Tailwind  (deploy → Vercel)
-```
+<div align="center">
 
----
+### Reinforcement Learning · Deep Learning · Real-Time Simulation · MLOps
 
-## What's inside
+An end-to-end intelligent traffic signal optimization system that compares traditional traffic control with Reinforcement Learning and Deep Reinforcement Learning through an interactive, real-time simulation dashboard.
 
-| Agent | Algorithm | Runtime | File |
-|---|---|---|---|
-| **Baseline** | Fixed 30-second green/red cycle | Python | `main.py` |
-| **Q-Learning** | Tabular Q-table, 625 states, TD(0) | Python + NumPy | `main.py` |
-| **DQN Agent** | Double-DQN, 3-layer MLP | ONNX Runtime | `traffic_model.onnx` |
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Launch_Application-00C853?style=for-the-badge&logo=vercel)](https://frontend-of-trafficrl2-0.vercel.app/)
+[![Portfolio](https://img.shields.io/badge/Portfolio-Harish_D-2563EB?style=for-the-badge&logo=googlechrome)](https://harishps.vercel.app/)
+[![GitHub](https://img.shields.io/badge/GitHub-Harish_D-181717?style=for-the-badge&logo=github)](https://github.com/harishd-dev)
 
-The DQN is **trained locally** with PyTorch (`train_dqn.py`) then exported
-to a self-contained `.onnx` file that the server loads with `onnxruntime` —
-no PyTorch on the server, keeping the Docker image lean.
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
+![ONNX](https://img.shields.io/badge/ONNX-005CED?style=flat-square&logo=onnx)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+</div>
 
 ---
 
-## Architecture
+## 📌 Project Overview
 
-```
-┌─────────────────────────────────────────────────────────┐
-│  React Dashboard  (Vercel)                              │
-│                                                         │
-│  [Baseline] │ [Q-Learning] │ [DQN Agent]                │
-│                                                         │
-│  polls GET /sim-step every 800 ms                       │
-└──────────────────────────┬──────────────────────────────┘
-                           │ HTTP / JSON
-┌──────────────────────────▼──────────────────────────────┐
-│  FastAPI Backend  (Koyeb)                               │
-│                                                         │
-│  Startup                                                │
-│    ├─ load pretrained_weights.json  → Q-Learning agent  │
-│    └─ load traffic_model.onnx       → DQN agent (ORT)   │
-│         if missing → engine="offline", no crash         │
-│                                                         │
-│  GET  /sim-step   → tick all 3 sims, return JSON        │
-│  POST /train      → re-train Q-table (2 000 steps)      │
-│  POST /reset      → restart all 3 intersections         │
-│  POST /reload-dqn → hot-swap ONNX model, no restart     │
-└─────────────────────────────────────────────────────────┘
+Traditional traffic signal systems operate using predefined timing cycles, regardless of changing traffic density. This can result in unnecessary vehicle waiting times, inefficient traffic flow, and increased congestion.
 
-Local machine only
-┌─────────────────────────────────────────────────────────┐
-│  train_dqn.py  (PyTorch — NOT on Koyeb)                 │
-│    Double-DQN · Experience Replay · ε-decay             │
-│    → exports traffic_model.onnx                         │
-│  generate_weights.py  (NumPy only)                      │
-│    → exports pretrained_weights.json                    │
-└─────────────────────────────────────────────────────────┘
-```
+This project explores an adaptive approach using Reinforcement Learning (RL) and Deep Reinforcement Learning (DRL) to optimize traffic signal decisions dynamically.
+
+The application runs three independent traffic intersection simulations simultaneously, enabling real-time comparison between:
+
+- Fixed-Time Traffic Control — conventional rule-based baseline.
+- Q-Learning — tabular reinforcement learning.
+- Double Deep Q-Network (DDQN) — neural network-based decision-making.
+
+The system integrates machine learning model training, optimized inference, REST API development, interactive visualization, and cloud deployment into a complete end-to-end application.
 
 ---
 
-## How each agent makes decisions
+## 🌐 Live Application
 
-### 1 — Baseline (Fixed Cycle)
-
-No intelligence. Flips phase every **30 ticks**:
-
-```
-tick 0-29  → N+S green, E+W red
-tick 30-59 → N+S red,   E+W green
-tick 60    → repeat
-```
-
-### 2 — Q-Learning Agent
-
-Classic tabular Reinforcement Learning.
-
-**State encoding:**
-Each of the 4 lane queues (N, S, E, W) is bucketed into 5 bins:
-
-| Queue length | Bin |
+| Resource | Link |
 |---|---|
-| 0 cars | 0 |
-| 1–3 cars | 1 |
-| 4–6 cars | 2 |
-| 7–10 cars | 3 |
-| 11+ cars | 4 |
+| Interactive Dashboard | [Launch Live Demo](https://frontend-of-trafficrl2-0.vercel.app/) |
+| Developer Portfolio | [Visit My Portfolio](https://harishps.vercel.app/) |
+| GitHub Profile | [harishd-dev](https://github.com/harishd-dev) |
 
-4 lanes × 5 bins = **5⁴ = 625 discrete states**
+> The backend is hosted on a free-tier cloud instance. Initial requests may experience a cold-start delay.
 
-**Action space:** `0` = keep N+S green · `1` = keep E+W green
+### Try the application
 
-**Reward:** `r = −(N + S + E + W)` — negative total queue; minimise waiting.
-
-**Bellman update (every tick):**
-```
-Q(s, a) ← Q(s, a) + α · [r + γ · max Q(s') − Q(s, a)]
-           α = 0.10 (learning rate)
-           γ = 0.95 (discount factor)
-```
-
-**Exploration:** ε-greedy with ε = 0.05 at inference
-(exploits learned table 95% of the time).
-
-The Q-table is pre-trained for 30 000 steps offline (`generate_weights.py`)
-and baked into the Docker image as `pretrained_weights.json`.
-The `/train` endpoint can refine it live (2 000 more steps).
-
-### 3 — DQN Agent (Deep Q-Network)
-
-Neural Q-function instead of a lookup table — can generalise across
-unseen queue combinations rather than memorising each of 625 slots.
-
-**Network architecture:**
-```
-Input  float32[1, 4]  ← normalised queues  (queue ÷ 15, clamped 0–1)
-  │
-  ├─ Linear(4 → 64) + ReLU
-  ├─ Linear(64 → 64) + ReLU
-  └─ Linear(64 → 2)
-  │
-Output float32[1, 2]  ← Q(s, NS-green) · Q(s, EW-green)
-```
-
-**Training algorithm:** Double-DQN
-- Separate *policy* network (updated every step) and *target* network
-  (synced every 500 steps) — prevents overestimation of Q-values.
-- Experience Replay buffer (20 000 transitions) breaks correlation
-  between consecutive samples.
-- Shaped reward: `+0.5` per car cleared · `−0.1` per waiting car
-- ε decays linearly from 1.0 → 0.05 over 20 000 steps.
-
-**Inference (on Koyeb):**
-PyTorch is **not** installed on the server. The trained model is loaded
-from `traffic_model.onnx` by `onnxruntime` — a ~7 MB wheel vs ~800 MB
-for the full PyTorch stack. If the `.onnx` file is absent, the DQN
-column displays a structured offline card; the rest of the API keeps
-running normally.
+1. Open the live dashboard.
+2. Click **Run** to initialize the simulations.
+3. Observe traffic signal decisions across all three agents.
+4. Compare waiting times, vehicle throughput, and queue lengths.
+5. Use **Train Q** to perform additional Q-Learning training.
+6. Reset the simulation to begin a new comparison.
 
 ---
 
-## File structure
+## ✨ Key Features
 
-```
-traffic-light-optimizer/
-│
-├── backend/
-│   ├── main.py                  FastAPI app — all 3 agents + 5 endpoints
-│   ├── generate_weights.py      Offline Q-table training (NumPy only)
-│   ├── train_dqn.py             Local DQN training + ONNX export (PyTorch)
-│   ├── pretrained_weights.json  Q-table trained for 30 000 steps (bundled)
-│   ├── traffic_model.onnx       DQN weights — generate locally, then add here
-│   ├── requirements.txt         fastapi · uvicorn · numpy · gymnasium · onnxruntime
-│   └── Dockerfile               Multi-stage build for Koyeb
-│
-└── frontend/
-    ├── src/
-    │   ├── App.jsx              Full dashboard — all components in one file
-    │   ├── main.jsx             React entry point
-    │   └── index.css            Tailwind base + CSS custom properties
-    ├── index.html
-    ├── vite.config.js           Dev proxy → localhost:8000
-    ├── tailwind.config.js
-    ├── postcss.config.js
-    ├── vercel.json              SPA rewrite rule
-    ├── .env.example             VITE_API_URL template
-    └── package.json
-```
+- Real-time simulation of three traffic control strategies.
+- Adaptive traffic signal decisions using reinforcement learning.
+- Double DQN architecture with experience replay.
+- Pretrained Q-Learning model with 625 discrete states.
+- Lightweight neural network inference using ONNX Runtime.
+- Interactive performance comparison dashboard.
+- Live Q-Learning retraining through REST APIs.
+- Dynamic ONNX model reloading without restarting the server.
+- Graceful fallback when the neural network model is unavailable.
+- Docker-based backend deployment and cloud-hosted frontend.
+- Real-time system logs and raw API response inspection.
 
 ---
 
-## Quickstart — local development
+## 🛠️ Technology Stack
 
-### Step 1 — Backend
-
-```bash
-cd backend
-
-# Install server dependencies (no PyTorch needed here)
-pip install -r requirements.txt
-
-# (Optional) regenerate Q-Learning weights from scratch
-python generate_weights.py 30000
-
-# Start the API server
-uvicorn main:app --reload --port 8000
-```
-
-The server starts immediately. Q-Learning is ready (weights pre-loaded).
-DQN shows "ONNX Engine: Offline" until you add the model file (Step 2).
-
-### Step 2 — Train the DQN locally (optional but recommended)
-
-```bash
-# Install PyTorch + ONNX tooling — local only, NOT added to requirements.txt
-pip install torch numpy onnx onnxruntime
-
-# Train for 40 000 steps (~60 s on a modern laptop)
-python train_dqn.py
-
-# For a stronger model use more steps
-python train_dqn.py --steps 80000 --lr 5e-4
-
-# Copy the exported model next to main.py
-cp traffic_model.onnx backend/
-```
-
-After copying, call `POST /reload-dqn` to hot-swap the model into a
-running server, or simply restart `uvicorn`.
-
-### Step 3 — Frontend
-
-```bash
-cd frontend
-
-# Point the dev server at the local backend
-cp .env.example .env.local
-# Edit .env.local:  VITE_API_URL=http://localhost:8000
-
-npm install
-npm run dev
-```
-
-Open **http://localhost:5173**, press **▶ Run** and all three intersections
-start ticking together.
+| Layer | Technologies |
+|---|---|
+| Programming | Python, JavaScript |
+| Machine Learning | Reinforcement Learning, Q-Learning, Double DQN |
+| Deep Learning | PyTorch |
+| Model Inference | ONNX, ONNX Runtime |
+| Numerical Computing | NumPy |
+| Backend | FastAPI, Uvicorn, Pydantic |
+| Frontend | React, Vite, Tailwind CSS |
+| Containerization | Docker |
+| Backend Deployment | Koyeb |
+| Frontend Deployment | Vercel |
+| Version Control | Git, GitHub |
 
 ---
 
-## Deployment
+## 🏗️ System Architecture
 
-### Backend → Koyeb (free tier)
+```mermaid
+flowchart TD
+    A[User] --> B[React Dashboard - Vercel]
+    B <-->|REST API / JSON| C[FastAPI Backend - Koyeb]
 
-1. Push `backend/` to a GitHub repository.
-2. Koyeb dashboard → **Create Service** → **GitHub**.
-3. Builder: **Dockerfile** (auto-detected).
-4. Koyeb injects `$PORT` at runtime — the `CMD` already reads it.
-5. No extra environment variables required.
-   - `pretrained_weights.json` is baked into the image; Q-Learning works
-     immediately without a live training session.
-   - To enable DQN: run `train_dqn.py` locally, place `traffic_model.onnx`
-     in `backend/`, uncomment `# COPY traffic_model.onnx .` in the
-     `Dockerfile`, then rebuild and redeploy.
+    C --> D[Fixed-Time Controller]
+    C --> E[Q-Learning Agent]
+    C --> F[Double DQN Agent]
 
-> **Free-tier sleep behaviour:** Koyeb free instances sleep after ~5 minutes
-> of inactivity. The React frontend handles this gracefully — it shows a
-> **Backend Timeout** chip and keeps retrying every 800 ms. The first
-> request after wake-up may take ~10 seconds; subsequent ticks are instant.
+    G[Offline Q-Learning Training] --> H[Pretrained Q-Table]
+    H --> E
 
-### Frontend → Vercel (free tier)
+    I[PyTorch Model Training] --> J[ONNX Model Export]
+    J --> K[ONNX Runtime]
+    K --> F
 
-```bash
-cd frontend
-vercel        # follow the CLI prompts
-# — or — import the GitHub repo from the Vercel dashboard
+    D --> L[Simulation Metrics]
+    E --> L
+    F --> L
+
+    L --> C
 ```
 
-Add one environment variable in **Vercel → Project → Settings →
-Environment Variables**:
+### Architecture Design
 
-```
-Name   : VITE_API_URL
-Value  : https://your-service-name.koyeb.app
-```
+The system separates model training from production inference.
 
-Trigger a redeploy after saving. Vite bakes `VITE_*` variables into the
-JavaScript bundle at build time, so the change requires a new deployment.
+Deep learning models are trained locally using PyTorch and exported to ONNX format. The deployed backend uses ONNX Runtime instead of requiring the complete PyTorch framework.
+
+This approach reduces deployment dependencies while allowing the application to perform neural network inference in a resource-constrained cloud environment.
+
+The frontend communicates with the FastAPI backend through REST endpoints, polling simulation state every 800 milliseconds.
 
 ---
 
-## API reference
+## 🧠 Reinforcement Learning Implementation
 
-| Method | Path | Description |
+### 01 — Fixed-Time Traffic Controller
+
+The baseline agent represents conventional traffic signal management.
+
+- Fixed 30-tick signal cycle.
+- Alternates between North–South and East–West traffic.
+- Does not adapt to changing queue lengths.
+- Provides a reference for evaluating learning-based approaches.
+
+### 02 — Q-Learning Agent
+
+A model-free reinforcement learning algorithm that learns traffic signal decisions through interaction with the simulated environment.
+
+#### State Space
+
+Each of the four traffic lanes is discretized into five queue-length categories.
+
+| Queue Length | State Bin |
+|---|---|
+| 0 vehicles | 0 |
+| 1–3 vehicles | 1 |
+| 4–6 vehicles | 2 |
+| 7–10 vehicles | 3 |
+| 11+ vehicles | 4 |
+
+Total state space:
+
+**5⁴ = 625 discrete states**
+
+#### Action Space
+
+| Action | Decision |
+|---|---|
+| 0 | North–South green |
+| 1 | East–West green |
+
+#### Reward Function
+
+```text
+Reward = -(North + South + East + West)
+```
+
+The objective is to minimize the total number of waiting vehicles.
+
+#### Bellman Update
+
+```math
+Q(s,a) \leftarrow Q(s,a) +
+\alpha \left[r+\gamma\max_{a'}Q(s',a')-Q(s,a)\right]
+```
+
+#### Hyperparameters
+
+| Parameter | Value |
+|---|---|
+| Learning Rate | 0.10 |
+| Discount Factor | 0.95 |
+| Exploration Rate | 0.05 |
+| Offline Training Steps | 30,000 |
+| Default Online Retraining Steps | 2,000 |
+| State Space | 625 |
+| Action Space | 2 |
+
+The pretrained Q-table is bundled with the backend, allowing the agent to operate immediately after deployment.
+
+---
+
+### 03 — Double Deep Q-Network (DDQN)
+
+The deep reinforcement learning agent replaces the traditional Q-table with a neural network that approximates action-value functions.
+
+Unlike tabular Q-Learning, the neural network can generalize across normalized traffic queue combinations.
+
+#### Neural Network Architecture
+
+```mermaid
+flowchart TD
+    A[Input Layer - 4 Normalized Queue Values]
+    A --> B[Linear Layer - 64 Neurons]
+    B --> C[ReLU Activation]
+    C --> D[Linear Layer - 64 Neurons]
+    D --> E[ReLU Activation]
+    E --> F[Output Layer - 2 Q-Values]
+    F --> G[Action Selection]
+```
+
+| Layer | Configuration |
+|---|---|
+| Input | 4 normalized queue values |
+| Hidden Layer 1 | 64 neurons + ReLU |
+| Hidden Layer 2 | 64 neurons + ReLU |
+| Output | 2 action Q-values |
+
+#### Training Strategy
+
+- Double DQN algorithm to mitigate Q-value overestimation.
+- Separate policy and target networks.
+- Experience replay to reduce correlation between training samples.
+- Epsilon-greedy exploration with linear decay.
+- Reward shaping based on vehicle throughput and queue lengths.
+
+#### Training Configuration
+
+| Parameter | Value |
+|---|---|
+| Default Training Steps | 40,000 |
+| Replay Buffer Capacity | 20,000 |
+| Target Network Synchronization | Every 500 steps |
+| Initial Epsilon | 1.0 |
+| Final Epsilon | 0.05 |
+| Exploration Decay Steps | 20,000 |
+| Model Framework | PyTorch |
+| Export Format | ONNX |
+| Inference Engine | ONNX Runtime |
+
+#### Reward Function
+
+```text
+Reward = (0.5 × Vehicles Cleared)
+         - (0.1 × Waiting Vehicles)
+```
+
+The reward encourages efficient vehicle movement while penalizing congestion.
+
+---
+
+## 📊 Model Comparison & Evaluation
+
+| Characteristic | Fixed-Time | Q-Learning | Double DQN |
+|---|---|---|---|
+| Decision Strategy | Rule-based | Learned Q-table | Neural network |
+| Adaptive Control | No | Yes | Yes |
+| State Representation | Fixed timing | Discrete queues | Normalized queues |
+| Training Required | No | Yes | Yes |
+| Generalization | Limited | Discrete state-based | Function approximation |
+| Runtime | Python | NumPy | ONNX Runtime |
+
+### Performance Metrics
+
+The dashboard exposes the following metrics for comparative evaluation:
+
+- Average waiting time.
+- Total cumulative waiting time.
+- Vehicles successfully cleared.
+- Queue length per traffic lane.
+- Agent-selected actions.
+- Predicted Q-values.
+- Simulation step count.
+
+The objective is to evaluate whether adaptive reinforcement learning strategies can improve traffic efficiency compared with a conventional fixed-time controller.
+
+### Evaluation Scope
+
+This project evaluates traffic control strategies within a simulated four-direction intersection.
+
+Performance depends on traffic arrival patterns, simulation duration, training configuration, and reward design. The live dashboard provides interactive comparisons rather than a fixed, independently validated performance benchmark.
+
+---
+
+## ⚙️ ML Engineering & Deployment Pipeline
+
+```mermaid
+flowchart LR
+    A[Traffic Environment] --> B[PyTorch Training]
+    B --> C[Trained DDQN Model]
+    C --> D[ONNX Export]
+    D --> E[ONNX Runtime]
+    E --> F[FastAPI Service]
+    F --> G[React Dashboard]
+```
+
+### Engineering Decisions
+
+**Training–Inference Separation**
+
+PyTorch is used for offline training, while ONNX Runtime handles deployed inference.
+
+**Lightweight Deployment**
+
+The backend avoids installing the complete PyTorch training framework, reducing deployment overhead.
+
+**Model Hot Reloading**
+
+The ONNX model can be reloaded through a dedicated API endpoint without restarting the application.
+
+**Fault Tolerance**
+
+If the ONNX model is unavailable, the DQN agent reports an offline state while the remaining simulation agents continue operating.
+
+**Interactive Retraining**
+
+The Q-Learning agent supports additional training through the dashboard and backend API.
+
+---
+
+## 🖥️ Interactive Dashboard
+
+| Component | Functionality |
+|---|---|
+| Run / Pause | Control real-time simulation |
+| Train Q | Execute additional Q-Learning training |
+| Reset | Restart all intersection simulations |
+| Intersection Visualization | Display traffic signals and vehicle queues |
+| Performance Metrics | Compare agent behavior |
+| Model Status | Monitor Q-table and ONNX model availability |
+| System Logs | Inspect backend events |
+| Raw JSON | Examine live API responses |
+
+---
+
+## 🔌 REST API Documentation
+
+| Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/` | Health check; returns `ql_weights_loaded`, `dqn_model_loaded`, `ort_available` |
-| `GET` | `/sim-step` | Advance all 3 simulations one tick; returns full state JSON |
-| `POST` | `/reset` | Restart all 3 intersections from zero |
-| `POST` | `/train?steps=N` | Re-train Q-table for N steps (default 2 000); saves `pretrained_weights.json` |
-| `POST` | `/reload-dqn` | Hot-reload `traffic_model.onnx` without restarting the server |
+| GET | `/` | Service health and model status |
+| GET | `/sim-step` | Advance all simulations by one step |
+| POST | `/train?steps=N` | Retrain the Q-Learning agent |
+| POST | `/reset` | Reset all simulation environments |
+| POST | `/reload-dqn` | Reload the ONNX model |
 
-### `/sim-step` — full response schema
+### Example Simulation Response
 
-```jsonc
+The following is an illustrative API response, not a measured benchmark result.
+
+```json
 {
   "ok": true,
   "ql_weights_loaded": true,
   "dqn_model_loaded": true,
-
-  // ── Baseline ──────────────────────────────────────────────────
   "baseline": {
-    "queues":       [3, 2, 5, 1],          // [N, S, E, W] cars waiting
-    "phase":        0,                     // 0 = NS green, 1 = EW green
-    "lights":       { "N":"green", "S":"green", "E":"red", "W":"red" },
-    "avg_wait":     4.21,                  // cumulative avg wait / step
-    "cars_cleared": 148,
-    "total_wait":   892
+    "queues": [3, 2, 5, 1],
+    "phase": 0,
+    "avg_wait": 4.21,
+    "cars_cleared": 148
   },
-
-  // ── Q-Learning ────────────────────────────────────────────────
   "q_learning": {
-    "queues":       [1, 1, 2, 0],
-    "phase":        1,
-    "lights":       { "N":"red", "S":"red", "E":"green", "W":"green" },
-    "avg_wait":     2.85,
+    "queues": [1, 1, 2, 0],
+    "phase": 1,
+    "avg_wait": 2.85,
     "cars_cleared": 201,
-    "total_wait":   603,
-    "action":       1,                     // action chosen this tick
-    "reward":       -4.0,                  // r = -(sum of queues)
-    "q_values":     [-12.3, -8.7]          // Q(s, NS) · Q(s, EW)
+    "action": 1,
+    "reward": -4.0
   },
-
-  // ── DQN Agent — model loaded ──────────────────────────────────
   "dqn_agent": {
-    "queues":       [0, 1, 1, 0],
-    "phase":        1,
-    "lights":       { "N":"red", "S":"red", "E":"green", "W":"green" },
-    "avg_wait":     2.10,
+    "queues": [0, 1, 1, 0],
+    "phase": 1,
+    "avg_wait": 2.10,
     "cars_cleared": 219,
-    "total_wait":   441,
-    "action":       1,
-    "q_values":     [0.412, 0.887],        // raw neural-net Q-value output
-    "engine":       "ready",
-    "engine_msg":   "ONNX Engine: Ready"
-  },
-
-  // ── DQN Agent — model NOT found (offline state) ───────────────
-  // "dqn_agent": {
-  //   "engine":       "offline",
-  //   "engine_msg":   "ONNX Engine: Offline – traffic_model.onnx not found",
-  //   "error":        "traffic_model.onnx not found",
-  //   "queues":       [0, 0, 0, 0],
-  //   "avg_wait":     0,
-  //   "cars_cleared": 0,
-  //   "action":       null,
-  //   "q_values":     [0.0, 0.0]
-  // },
-
-  "logs": [
-    "[12:01:05] ✅ Q-Learning weights loaded",
-    "[12:01:05] ✅ DQN model loaded from traffic_model.onnx"
-  ]
+    "action": 1,
+    "q_values": [0.412, 0.887],
+    "engine": "ready"
+  }
 }
 ```
 
 ---
 
-## Dashboard UI guide
+## 📁 Project Structure
 
-| Control / Component | What it does |
-|---|---|
-| **▶ Run / ⏸ Pause** | Starts or stops the 800 ms polling loop |
-| **⚡ Train Q** | Calls `POST /train` — runs 2 000 more Q-Learning steps |
-| **↺ Reset** | Calls `POST /reset` — clears all intersection stats |
-| **Status chips** | Live `Step N`, `Q-Weights ✓/–`, `ONNX ✓/–`, error states |
-| **Intersection panels** | Animated traffic lights, car-queue dot grids, per-lane counts, avg wait, vehicles cleared, Q-values debug row |
-| **ONNX Engine badge** | Shows `● ONNX Engine: Ready` or `○ ONNX Engine: Offline` on the DQN panel |
-| **Metrics panel** | Progress bars comparing all active agents; best performer marked ★ |
-| **System Logs tab** | Colour-coded backend log stream |
-| **Raw JSON tab** | Full live `/sim-step` payload for debugging |
+```text
+traffic-light-optimizer/
+│
+├── backend/
+│   ├── main.py
+│   ├── generate_weights.py
+│   ├── train_dqn.py
+│   ├── pretrained_weights.json
+│   ├── traffic_model.onnx
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── frontend/
+│   ├── src/
+│   │   ├── App.jsx
+│   │   ├── main.jsx
+│   │   └── index.css
+│   ├── index.html
+│   ├── vite.config.js
+│   ├── tailwind.config.js
+│   ├── postcss.config.js
+│   ├── vercel.json
+│   ├── .env.example
+│   └── package.json
+│
+└── README.md
+```
 
 ---
 
-## Dependency summary
+## 🚀 Getting Started
 
-### Server (`requirements.txt` — installed in Koyeb Docker image)
+### Prerequisites
 
-| Package | Version | Purpose |
-|---|---|---|
-| `fastapi` | 0.111.0 | HTTP framework |
-| `uvicorn[standard]` | 0.29.0 | ASGI server |
-| `numpy` | 1.26.4 | Q-table arithmetic |
-| `gymnasium` | 0.29.1 | RL environment interface |
-| `pydantic` | 2.7.1 | Request/response validation |
-| `onnxruntime` | 1.18.0 | DQN inference — no PyTorch needed |
+- Python
+- Node.js and npm
+- Git
+- Docker (optional)
 
-### Local training only (never added to `requirements.txt`)
+### Step 1 — Backend Setup
+
+```bash
+cd backend
+
+pip install -r requirements.txt
+
+uvicorn main:app --reload --port 8000
+```
+
+The backend loads the pretrained Q-Learning weights automatically.
+
+### Step 2 — Train the Q-Learning Agent (Optional)
+
+```bash
+python generate_weights.py 30000
+```
+
+For additional training:
+
+```bash
+python generate_weights.py 100000
+```
+
+### Step 3 — Train and Export the DDQN Model
+
+Install local training dependencies:
 
 ```bash
 pip install torch numpy onnx onnxruntime
 ```
 
-| Package | Purpose |
-|---|---|
-| `torch` | DQN training — Double-DQN backprop |
-| `onnx` | ONNX graph validation post-export |
-| `onnxruntime` | Post-export inference verification |
+Train the model:
+
+```bash
+python train_dqn.py
+```
+
+For extended training:
+
+```bash
+python train_dqn.py --steps 80000 --lr 5e-4
+```
+
+Ensure the exported `traffic_model.onnx` file is located in the `backend/` directory.
+
+Restart the backend or reload the model:
+
+```bash
+curl -X POST http://localhost:8000/reload-dqn
+```
+
+### Step 4 — Frontend Setup
+
+```bash
+cd frontend
+
+npm install
+```
+
+Create a `.env.local` file:
+
+```env
+VITE_API_URL=http://localhost:8000
+```
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:5173
+```
 
 ---
 
-## Troubleshooting
+## ☁️ Cloud Deployment
 
-**DQN column shows "ONNX Engine: Offline"**
-Run `train_dqn.py` locally, copy `traffic_model.onnx` into `backend/`,
-uncomment `COPY traffic_model.onnx .` in the `Dockerfile`, rebuild and
-redeploy to Koyeb. Or call `POST /reload-dqn` if you have placed the file
-into a running container manually.
+### Backend — Koyeb
 
-**Backend Timeout chip in the UI**
-The Koyeb free instance has gone to sleep. Wait ~10 seconds — it wakes on
-the next poll automatically. No action required.
+- Deploy the backend using the included Dockerfile.
+- Bundle pretrained Q-Learning weights.
+- Include the exported ONNX model in the Docker build.
+- Enable the ONNX model COPY instruction in the Dockerfile.
+- Deploy and expose the FastAPI service.
 
-**`onnxruntime` import error on Koyeb**
-Confirm `onnxruntime==1.18.0` is in `requirements.txt` and that the Docker
-build log shows a successful `pip install`. Check Koyeb build logs for
-any platform-wheel issues (the `linux/amd64` wheel is always available).
+### Frontend — Vercel
 
-**Q-values not improving after many steps**
-Click **⚡ Train Q** several times, or regenerate weights locally with
-a higher step count and redeploy:
-```bash
-python generate_weights.py 100000
+Configure the backend endpoint in the Vercel environment variables:
+
+```env
+VITE_API_URL=https://your-service-name.koyeb.app
 ```
 
-**CORS error in the browser console**
-The backend `CORSMiddleware` currently allows all origins (`"*"`). For
-production, replace `"*"` in `main.py` with your exact Vercel URL:
-```python
-allow_origins=["https://your-app.vercel.app"]
-```
+Redeploy the frontend after updating environment variables.
 
-**Vercel build fails with `VITE_API_URL` undefined**
-The variable must be added in Vercel → Project → Settings → Environment
-Variables *before* triggering a redeploy. `VITE_*` variables are baked
-into the bundle at build time and are not available at runtime.
+### Deployment Considerations
 
-**`train_dqn.py` runs but Q-values don't converge**
-Try a longer warmup or smaller learning rate:
-```bash
-python train_dqn.py --steps 100000 --lr 3e-4
-```
-The default 40 000 steps is sufficient for basic performance; 100 000
-steps typically produces an agent that clearly outperforms the baseline.
+- Free-tier backend instances may enter sleep mode.
+- The frontend retries requests during backend cold starts.
+- ONNX Runtime enables inference without installing PyTorch.
+- Missing ONNX models are handled without terminating the backend.
+- Production CORS configuration should restrict allowed origins.
+
+---
+
+## 🔧 Troubleshooting
+
+| Issue | Recommended Solution |
+|---|---|
+| ONNX Engine Offline | Train, export and include the ONNX model |
+| Backend Timeout | Allow the cloud instance to complete its cold start |
+| Q-Learning Not Improving | Increase training steps |
+| ONNX Runtime Import Error | Verify dependencies and Docker build logs |
+| CORS Error | Configure the deployed frontend origin |
+| Undefined API URL | Set `VITE_API_URL` and redeploy |
+| DQN Training Instability | Adjust learning rate or extend training |
+
+---
+
+## 🎯 Technical Competencies Demonstrated
+
+This project demonstrates practical implementation across the machine learning application lifecycle:
+
+- Reinforcement learning problem formulation.
+- State-space and action-space design.
+- Reward engineering.
+- Neural network architecture design.
+- Double DQN training and experience replay.
+- Model serialization and ONNX conversion.
+- Optimized machine learning inference.
+- REST API development.
+- Full-stack application integration.
+- Containerized cloud deployment.
+- Interactive model performance evaluation.
+- Runtime error handling and model availability monitoring.
+
+---
+
+## 🔮 Future Enhancements
+
+- Multi-intersection traffic network optimization.
+- Integration with SUMO traffic simulation.
+- Computer vision-based vehicle detection.
+- Real-world traffic density estimation.
+- Emergency vehicle prioritization.
+- Pedestrian-aware traffic signal control.
+- Reproducible benchmarking across multiple random seeds.
+- Comparative evaluation across different traffic distributions.
+- Experiment tracking and model versioning.
+- CI/CD automation and automated testing.
+
+---
+
+## 👨‍💻 About the Developer
+
+**Harish D**
+
+Applied Data Science | Artificial Intelligence | Machine Learning
+
+Interested in building intelligent, data-driven applications that combine machine learning research with practical software engineering and deployment.
+
+[![Portfolio](https://img.shields.io/badge/Portfolio-Visit_Website-2563EB?style=for-the-badge&logo=vercel)](https://harishps.vercel.app/)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?style=for-the-badge&logo=linkedin)](https://www.linkedin.com/in/harishd-dev/)
+[![GitHub](https://img.shields.io/badge/GitHub-Follow-181717?style=for-the-badge&logo=github)](https://github.com/harishd-dev)
+
+---
+
+<div align="center">
+
+**Built with Python, Reinforcement Learning, and a focus on practical AI engineering.**
+
+⭐ If you find this project interesting, consider starring the repository.
+
+</div>
